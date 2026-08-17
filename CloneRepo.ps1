@@ -1,46 +1,42 @@
-function GetPatFromCredentialManager {
-	if(-not ([bool](Get-Module -ListAvailable -Name 'CredentialManager'))) {
-        Write-Host 'Credential Manager module not found. Installing it now..' -ForegroundColor Yellow
-        Install-Module -Name 'CredentialManager' -Force
-    }
-	Import-Module -Name CredentialManager
+if (-not [bool]$global:DEVOPS_PAT) {
+    $msg = @'
+$global:DEVOPS_PAT is not set. 
 
-    if(-not [bool](Get-StoredCredential -Target devops)) {
-        Write-Error 'No DevOps PAT found in CredentialManager. Please set it first.'
-		Write-Host "You can generate a PAT in Azure DevOps by going to User Settings > Personal Access Tokens > New Token." -ForegroundColor Yellow
-		Write-Host "In Windows, go to Credential Manager > Windows Credentials > Add a generic credential" -ForegroundColor Yellow
-		Write-Host "Set the 'Internet or network address' to 'devops', username can be anything (e.g. 'pat') and the password should be your DevOps PAT." -ForegroundColor Yellow
-		return
-    }
+1. Open your Powershell profile in VS Code with command: code $profile
+2. Add this line: $global:DEVOPS_PAT = '...'
+3. Restart Powershell
 
-    $patEncoded = (Get-StoredCredential -Target devops).Password;
-    $ctmu = [System.Runtime.InteropServices.Marshal]::SecureStringToCoTaskMemUnicode($patEncoded);
-    $pat = [System.Runtime.InteropServices.Marshal]::PtrToStringUni($ctmu);
-    [System.Runtime.InteropServices.Marshal]::ZeroFreeCoTaskMemUnicode($ctmu);
-
-    if(-not [bool]$pat) {
-        Write-Error 'No DevOps PAT found in CredentialManager. Please set it first.'
-		return
-    }  
-	
-	return $pat
+Profile location:
+{0}
+'@ -f $profile
+    
+    [System.Windows.Forms.MessageBox]::Show($msg, 'Missing Azure DevOps PAT',
+    [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+    Write-Error $msg -ErrorAction Stop
 }
 
 function CloneRepo {
+
+	Import-Module PSMenu -ErrorAction Stop
 
 	# CloneRepo
     # v0.2 - 2026-03-23
 	# This script helps you to clone one of the commonly used repos, create a branch for your issue and open it in VS Code.
 	
-	$pat = GetPatFromCredentialManager
+	$Token = $global:DEVOPS_PAT
+	$base64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$Token"))
+    $Headers = @{
+        Authorization  = "Basic $base64"
+        "Content-Type" = "application/json"
+    }
+	$url = 'https://dev.azure.com/4psnl/4e4c1481-984c-4784-8eb9-988c831c195b/_apis/git/repositories?api-version=7.1'
 
-	$req = @{'Method' = 'GET';'Uri' = 'https://dev.azure.com/4psnl/4e4c1481-984c-4784-8eb9-988c831c195b/_apis/git/repositories?api-version=7.1';'Headers' = @{Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(":$($pat)")) };'ContentType' = 'application/json'}
-
-	$repos = Invoke-RestMethod @req
+	$repoData = Invoke-RestMethod -Method Get -Uri $url -Headers $Headers
 	
-	$repoSelection = $repos.value | Where-Object { $_.name.StartsWith("4PS") }
+	$repos = $repoData.value | Where-Object { $_.name.StartsWith("4PS") }
 
-	if(-not $repoSelection) {
+	if(-not $repos) {
 		Write-Host "No repositories found or failed to fetch repositories." -ForegroundColor Red
 		return
 	}
@@ -56,7 +52,7 @@ function CloneRepo {
         return
     }
 
-	$TicketNo = Read-Host -Prompt 'Enter FBE- Ticket No.'
+	$TicketNo = Read-Host -Prompt 'Enter FBE- Ticket number'
 	if(-not $TicketNo) {
 		Write-Host "No issue number provided. Aborting." -ForegroundColor Red
 		return
@@ -66,49 +62,50 @@ function CloneRepo {
 		$TargetDir = '.'
 	} else {
 		Set-Location $global:DEV_ROOT
+
 		if(-not $TicketNo.StartsWith('FBE-')) {
-			$TargetDir = "FBE-${TicketNo}"
+			if($TicketNo.StartsWith('hotfix')) {
+				$TargetDir = $TicketNo.Replace('/', '-')
+			} else {
+				$TargetDir = "FBE-${TicketNo}"
+			}
 		}
-		
-		if(-not (Test-Path $TargetDir )) {
-			New-Item -ItemType Directory -Path $TargetDir  | Out-Null
-			Write-Host "Created directory: $TargetDir" -ForegroundColor Green
-		}
-
-		Set-Location $TargetDir
-
-		Write-Host "Choose repo to clone:" -ForegroundColor Cyan
 	}
 
-	$repoSelection = $repoSelection | Sort-Object -Property name 
+	$repos = $repos | Sort-Object -Property name 
+	$repoSelection = @()
+	$repoMenu = @()
 
-	for ($i = 0; $i -lt $repoSelection.Count; $i++) {
-		# remove the first part of the repo name (4PS.) to make it more readable in the selection list 
-		if($i -lt 9) {
-			$spacer = " "
-		} else {
-			$spacer = ""
+	$repos | ForEach-Object {
+		if($_.isDisabled -or $_.isInMaintenance) {
+			continue
 		}
-
-		if($repoSelection[$i].name.startsWith("4PS ")) {
-			$displayName = $repoSelection[$i].name.Substring(4)
-		} else {
-			$displayName = $repoSelection[$i].name
+		$repoMenu += $_.name
+		$repoSelection += [PSCustomObject]@{
+			name = $_.name
+			remoteUrl = $_.remoteUrl
 		}
-
-		Write-Host "$($i+1)$($spacer) $displayName"
 	}
 
-	$choice = [int](Read-Host -Prompt ("Enter choice (1-{0})" -f $repoSelection.Count))
-	if($choice -lt 1 -or $choice -gt $repoSelection.Count) {
-		Write-Host "Invalid choice." -ForegroundColor Red
+	Write-Host "Select a repository to clone:" -ForegroundColor Cyan
+	$selectedRepo = Show-Menu $repoMenu -Tt
+
+	$selected = @{
+		name=$selectedRepo;
+		url=($repoSelection | Where-Object { $_.name -eq $selectedRepo }).remoteUrl
+	}
+
+	if(-not $selected) {
+		Write-Host "No repository selected. Aborting." -ForegroundColor Red
 		return
 	}
 
-    $selected = @{
-		name=$repoSelection[$choice-1].name;
-		url=$repoSelection[$choice-1].remoteUrl
+	if(-not (Test-Path $TargetDir )) {
+		New-Item -ItemType Directory -Path $TargetDir  | Out-Null
+		Write-Host "Created directory: $TargetDir" -ForegroundColor Green
 	}
+
+	Set-Location $TargetDir
 
 	git clone $selected.url ("{0}" -f $selected.name)
 	$repoDir = "./"+("{0}" -f $selected.name)
@@ -120,7 +117,11 @@ function CloneRepo {
 	}
 
 	if([bool]$TicketNo) {
+
 		$targetBranchName = "feature/FBE-${TicketNo}"
+		if($TicketNo.StartsWith('hotfix')) {
+			$targetBranchName = $TicketNo
+		}
 
 		if(-not ([bool](git branch --list "master"))) {
 			Write-Host "Master branch not found.."
@@ -139,7 +140,7 @@ function CloneRepo {
 	$appDir = (Get-ChildItem -Recurse -Directory -Filter "app").FullName
 
 	if([bool]$appDir) {
-		code -r $appDir
+		code $appDir
 	} else {
 		Invoke-Expression "explorer.exe ."
 	}
