@@ -88,7 +88,7 @@ function CloneRepo {
 	}
 
 	Write-Host "Select a repository to clone:" -ForegroundColor Cyan
-	$selectedRepo = Show-Menu $repoMenu -Tt
+	$selectedRepo = Show-Menu $repoMenu
 
 	$selected = @{
 		name=$selectedRepo;
@@ -107,7 +107,7 @@ function CloneRepo {
 
 	Set-Location $TargetDir
 
-	git clone $selected.url ("{0}" -f $selected.name)
+	git clone $selected.url ("{0}" -f $selected.name) --quiet
 	$repoDir = "./"+("{0}" -f $selected.name)
 
 	Set-Location $repoDir

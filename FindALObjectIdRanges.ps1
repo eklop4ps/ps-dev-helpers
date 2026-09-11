@@ -1,4 +1,4 @@
-function GetALObjectIdRanges {
+function FindALObjectIdRanges {
 
     # FindALObjectIdRanges
     # v0.3 - 2026-03-27
@@ -23,15 +23,14 @@ function GetALObjectIdRanges {
 	}
 
 	$objectIdsFound = @()
-$filesWithInvalidFieldIds = @()
-$filesWithInvalidObjectIds = @()
+	$filesWithInvalidFieldIds = @()
+	$filesWithInvalidObjectIds = @()
 
 	$objectTypes = @('page', 'pageextension', 'profile', 'table', 'tableextension', 'codeunit', 'report', 'xmlport', 'query', 'permissionset', 'permissionsetextension', 'enum', 'enumextension');
 	$objectTypeRegex = '^(' + ($objectTypes -join '|') + ')\s+(\w+)?'
 	$counters = @{
 		'files_scanned' = 0
 		'object_ids_found' = 0
-		'invalid_object_ids_found' = 0
 		'field_ids_found' = 0
 		'invalid_field_ids_found' = 0
 	}
@@ -45,15 +44,13 @@ $filesWithInvalidObjectIds = @()
 	$counters['files_scanned'] = $srcFiles.Count
 
 	foreach ($file in $srcFiles) {
-	    $firstLines = Get-Content -Path $file.FullName -TotalCount 25
-		$objectTypeFound = $false
+	    $firstLines = Get-Content -Path $file.FullName -TotalCount 100
 	    foreach ($line in $firstLines) {
 	        if ($line -notmatch $objectTypeRegex) {
 				continue
 			}
 
 			$objecttype = $matches[1]
-			$objectTypeFound = $true
 			
 			$id = $matches[0].split(' ')[1]
 			if($id -match '^\d+$') {
@@ -66,7 +63,7 @@ $filesWithInvalidObjectIds = @()
 				continue
 			}
 			
-			if($objecttype -notin @('enum', 'enumextension', 'tableextension')) {
+			if($objecttype -notin @('enumextension', 'tableextension')) {
 				continue
 			}
 			
@@ -100,11 +97,6 @@ $filesWithInvalidObjectIds = @()
 				}
 			}
 	    }
-
-		if(-not $objectTypeFound) {
-			$counters['invalid_object_ids_found']++;
-
-		}
 	}
 
 	$uniqueIds = (($objectIdsFound | Sort-Object) | Select-Object -Unique)
@@ -194,10 +186,10 @@ $filesWithInvalidObjectIds = @()
 		Write-Host " "
 	}
 	
-	$resultObj = @{idRanges=$ranges}
+	$resultObj = @($ranges)
 	$resultObjJson = ($resultObj | ConvertTo-Json -Depth 10)
 	Set-Clipboard -Value $resultObjJson
 	Write-Host "idRanges JSON copied to clipboard!" -ForegroundColor Green
 	Write-Host " "
 }
-Set-Alias GetRanges GetALObjectIdRanges
+Set-Alias findranges FindALObjectIdRanges

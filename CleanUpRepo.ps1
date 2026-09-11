@@ -16,19 +16,19 @@ function CleanUpRepo {
 	Write-Host "The following files and directories will be deleted:"
 	$itemsToDelete | ForEach-Object { Write-Host $_.FullName -ForegroundColor Red }
 	if ((Read-Host "Do you want to proceed? (y)") -eq "y") {
-		foreach ($item in $itemsToDelete) {
-			if ($item.PSIsContainer) {
-				Remove-Item -Path $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
-			}
-			else {
-				Remove-Item -Path $item.FullName -Force -ErrorAction SilentlyContinue
-			}
-		}
-		Write-Host "Selected files and directories have been deleted." -ForegroundColor Green
-	}
- else {
 		Write-Host "Deletion cancelled by the user." -ForegroundColor Yellow
+		return
 	}
+
+	foreach ($item in $itemsToDelete) {
+		if ($item.PSIsContainer) {
+			Remove-Item -Path $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+		}
+		else {
+			Remove-Item -Path $item.FullName -Force -ErrorAction SilentlyContinue
+		}
+	}
+	Write-Host "Selected files and directories have been deleted." -ForegroundColor Green
 	Read-Host -Prompt 'Press a key to exit'
 }
 Set-Alias cleanup CleanUpRepo
