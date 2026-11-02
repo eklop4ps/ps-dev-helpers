@@ -1,3 +1,7 @@
+if(-not [bool]$global:GLOBALS_IMPORTED) {
+    . C:\dev\github\ps-dev-helpers\_Globals.ps1
+}
+
 if (-not [bool]$global:DEVOPS_PAT) {
     $msg = @'
 $global:DEVOPS_PAT is not set. 
@@ -10,9 +14,9 @@ Profile location:
 {0}
 '@ -f $profile
     
-    [System.Windows.Forms.MessageBox]::Show($msg, 'Missing Azure DevOps PAT',
-    [System.Windows.Forms.MessageBoxButtons]::OK,
-        [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+    # [System.Windows.Forms.MessageBox]::Show($msg, 'Missing Azure DevOps PAT',
+    # [System.Windows.Forms.MessageBoxButtons]::OK,
+    #     [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
     Write-Error $msg -ErrorAction Stop
 }
 
@@ -76,14 +80,14 @@ function CloneRepo {
 	$repoSelection = @()
 	$repoMenu = @()
 
-	$repos | ForEach-Object {
-		if($_.isDisabled -or $_.isInMaintenance) {
+	foreach($repo in $repos) {
+		if($repo.isDisabled -or $repo.isInMaintenance) {
 			continue
 		}
-		$repoMenu += $_.name
+		$repoMenu += $repo.name
 		$repoSelection += [PSCustomObject]@{
-			name = $_.name
-			remoteUrl = $_.remoteUrl
+			name = $repo.name
+			remoteUrl = $repo.remoteUrl
 		}
 	}
 
@@ -145,4 +149,5 @@ function CloneRepo {
 		Invoke-Expression "explorer.exe ."
 	}
 }
+
 Set-Alias cr CloneRepo
